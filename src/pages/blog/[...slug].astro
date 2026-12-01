@@ -14,9 +14,9 @@ const { post } = Astro.props;
 const { Content } = await render(post);
 ---
 
-<Layout title={`${post.data.title} | Darren Harris`} description={post.data.description}>
+<Layout title={`${post.data.title} | Darren Harris`} description={post.data.description} shareTitle={post.data.title} ogType="article">
   <article>
-    <h1>{post.data.title}</h1>
+    <h1 id="post-title">{post.data.title}</h1>
     <p class="post-date">
       {post.data.pubDate.toLocaleDateString('en-GB', {
         year: 'numeric',
@@ -24,6 +24,170 @@ const { Content } = await render(post);
         day: 'numeric',
       })}
     </p>
-    <Content />
+
+    <!-- Read aloud: uses the speech built into the reader's browser. Hidden if the browser can't speak. -->
+    <div class="read-aloud" id="read-aloud" hidden>
+      <button type="button" class="button" id="read-aloud-play">Listen to this article</button>
+      <button type="button" class="button read-aloud-secondary" id="read-aloud-stop" hidden>Stop</button>
+      <label class="read-aloud-speed">
+        Speed
+        <select id="read-aloud-rate">
+          <option value="0.8">Slower</option>
+          <option value="1" selected>Normal</option>
+          <option value="1.25">Faster</option>
+          <option value="1.5">Fastest</option>
+        </select>
+      </label>
+      <span class="visually-hidden" id="read-aloud-status" aria-live="polite"></span>
+    </div>
+
+    <div id="post-body">
+      <Content />
+    </div>
   </article>
 </Layout>
+
+<style>
+  .read-aloud {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    margin: 1rem 0 2rem;
+  }
+  .read-aloud[hidden],
+  .read-aloud [hidden] {
+    display: none;
+  }
+  .read-aloud-secondary {
+    background: transparent;
+    color: var(--color-accent);
+  }
+  .read-aloud-speed {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.95rem;
+  }
+  .read-aloud-speed select {
+    font: inherit;
+    padding: 0.4rem;
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+  }
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+</style>
+
+<script>
+  const synth = window.speechSynthesis;
+  const box = document.getElementById('read-aloud');
+
+  if (synth && box) {
+    box.hidden = false;
+    const playBtn = document.getElementById('read-aloud-play') as HTMLButtonElement;
+    const stopBtn = document.getElementById('read-aloud-stop') as HTMLButtonElement;
+    const rateSel = document.getElementById('read-aloud-rate') as HTMLSelectElement;
+    const status = document.getElementById('read-aloud-status') as HTMLElement;
+
+    // Break the article into short pieces (headings, paragraphs, list items),
+    // because some browsers stop reading long text part-way through.
+    function buildChunks(): string[] {
+      const parts: string[] = [];
+      const title = document.getElementById('post-title')?.textContent?.trim();
+      if (title) parts.push(title);
+      document
+        .querySelectorAll('#post-body h2, #post-body h3, #post-body p, #post-body li')
+        .forEach((el) => {
+          if (el.tagName === 'P' && el.closest('li')) return; // avoid reading list items twice
+          const text = el.textContent?.replace(/\s+/g, ' ').trim();
+          if (!text) return;
+          // Split very long paragraphs into sentences.
+          if (text.length > 250) {
+            text.match(/[^.!?]+[.!?]+["')\]]*|\S[^.!?]*$/g)?.forEach((s) => parts.push(s.trim()));
+          } else {
+            parts.push(text);
+          }
+        });
+      return parts;
+    }
+
+    let chunks: string[] = [];
+    let index = 0;
+    let state: 'stopped' | 'playing' | 'paused' = 'stopped';
+
+    function pickVoice(): SpeechSynthesisVoice | undefined {
+      const voices = synth.getVoices();
+      return (
+        voices.find((v) => v.lang === 'en-GB' && /natural|online/i.test(v.name)) ||
+        voices.find((v) => v.lang === 'en-GB') ||
+        voices.find((v) => v.lang.startsWith('en'))
+      );
+    }
+
+    function speakFrom(i: number) {
+      synth.cancel();
+      index = i;
+      if (index >= chunks.length) {
+        finish();
+        return;
+      }
+      const u = new SpeechSynthesisUtterance(chunks[index]);
+      const voice = pickVoice();
+      if (voice) u.voice = voice;
+      u.lang = voice?.lang || 'en-GB';
+      u.rate = parseFloat(rateSel.value);
+      u.onend = () => {
+        if (state === 'playing') speakFrom(index + 1);
+      };
+      synth.speak(u);
+    }
+
+    function setState(next: typeof state, message: string) {
+      state = next;
+      playBtn.textContent =
+        next === 'playing' ? 'Pause' : next === 'paused' ? 'Resume' : 'Listen to this article';
+      stopBtn.hidden = next === 'stopped';
+      status.textContent = message;
+    }
+
+    function finish() {
+      setState('stopped', 'Finished reading');
+      index = 0;
+    }
+
+    playBtn.addEventListener('click', () => {
+      if (state === 'playing') {
+        setState('paused', 'Paused');
+        synth.cancel();
+      } else if (state === 'paused') {
+        setState('playing', 'Resuming');
+        speakFrom(index);
+      } else {
+        chunks = buildChunks();
+        setState('playing', 'Reading aloud');
+        speakFrom(0);
+      }
+    });
+
+    stopBtn.addEventListener('click', () => {
+      setState('stopped', 'Stopped');
+      synth.cancel();
+      index = 0;
+    });
+
+    // Changing speed while reading restarts the current paragraph at the new speed.
+    rateSel.addEventListener('change', () => {
+      if (state === 'playing') speakFrom(index);
+    });
+
+    // Stop talking if the reader leaves the page.
+    window.addEventListener('pagehide', () => synth.cancel());
+  }
+</script>
