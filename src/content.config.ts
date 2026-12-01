@@ -22,8 +22,10 @@ const caseStudies = defineCollection({
     client: z.string(),
     sector: z.string(),
     event: z.string().optional(),
+    theme: z.string().optional(),  // e.g. Insight Day
     audienceSize: z.string().optional(),
-    format: z.string(),           // Keynote, Workshop or Coaching
+    session: z.string().optional(), // Keynote, Workshop or Coaching
+    format: z.string(),           // In-person or Online
     year: z.coerce.number().optional(), // Leave out to hide the year
     talk: z.enum(['Become a Successful Leader', 'Become a Successful Team', 'Become a Successful Network']).optional(),
     logo: z.string().optional(),  // e.g. /logos/hsbc.png

@@ -4,12 +4,26 @@ import '../styles/global.css';
 interface Props {
   title: string;
   description?: string;
+  image?: string;
+  imageAlt?: string;
+  shareTitle?: string;
+  ogType?: string;
 }
 
 const { frontmatter } = Astro.props;
 const title = frontmatter?.title ?? Astro.props.title;
 const description = frontmatter?.description ?? Astro.props.description ?? "Darren's site";
 const noindex = frontmatter?.noindex ?? false;
+
+// Share image and title for LinkedIn and other link previews.
+// Every page uses the default photo unless a page sets its own image.
+const defaultImage = '/photos/two-sport-paralympian.jpg';
+const defaultImageAlt = 'Darren Harris wearing sunglasses and a Paralympics GB London 2012 jacket';
+const shareImage = new URL(frontmatter?.image ?? Astro.props.image ?? defaultImage, Astro.site).href;
+const shareImageAlt = frontmatter?.imageAlt ?? Astro.props.imageAlt ?? defaultImageAlt;
+const shareTitle = frontmatter?.title ?? Astro.props.shareTitle ?? title;
+const pageUrl = new URL(Astro.url.pathname, Astro.site).href;
+const ogType = Astro.props.ogType ?? 'website';
 
 // Add or remove nav links here as you add pages.
 const navLinks = [
@@ -49,6 +63,13 @@ const personSchema = {
     <title>{title}</title>
     <meta name="description" content={description} />
     <meta property="og:description" content={description} />
+    <meta property="og:title" content={shareTitle} />
+    <meta property="og:type" content={ogType} />
+    <meta property="og:url" content={pageUrl} />
+    <meta property="og:site_name" content="Darren Harris" />
+    <meta property="og:image" content={shareImage} />
+    <meta property="og:image:alt" content={shareImageAlt} />
+    <meta name="twitter:card" content="summary_large_image" />
     {noindex && <meta name="robots" content="noindex" />}
     {isHome && <script type="application/ld+json" set:html={JSON.stringify(personSchema)} />}
   </head>
